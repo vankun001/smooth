@@ -52,8 +52,14 @@ struct Parts {
     list: Option<f32>,
     events: usize,
 }
+fn attendance_home_height(st: &State) -> f32 {
+    let n = st.attendance.urgent_reports.len().min(3);
+    let rep_h = if n == 0 { 0.0 } else { 26.0 + n as f32 * 38.0 };
+    28.0 + 8.0 + 30.0 + 8.0 + 32.0 + 6.0 + 32.0 + 8.0 + 30.0 + rep_h + PAD
+}
+
 impl Parts {
-    fn height(&self, st: &State, weeks: usize) -> f32 {
+    fn height(&self, st: &State, _weeks: usize) -> f32 {
         let mut y = PAD + 50.0 + 12.0;
         if self.media {
             y += 116.0 + 10.0;
@@ -66,7 +72,7 @@ impl Parts {
             y += if tabs(st).len() > 1 { 36.0 + 10.0 } else { 0.0 } + list + 10.0;
         }
         if st.cfg.home.calendar {
-            y += 34.0 + 22.0 + weeks as f32 * 40.0 + 8.0 + self.events as f32 * EVENT + 8.0 + 40.0 + PAD - 4.0;
+            y += attendance_home_height(st);
         }
         y
     }
@@ -209,7 +215,101 @@ pub fn draw(ui: &mut Ui) {
         }
     }
     if st.cfg.home.calendar {
-        calendar(ui, a, parts.events, None);
+        attendance_home(ui, a);
+    }
+}
+
+fn attendance_home(ui: &mut Ui, mut a: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    let att = &st.attendance;
+    let today = smooth_core::date::Date::of(st.now);
+    let target = today.add(att.day_offset);
+    let date_text = format!("{:02}/{:02}/{}", target.d, target.m, target.y);
+
+    // Header row: Chấm công & Nhắc việc + date + companion app button
+    let mut head = a.cut_top(28.0);
+    a.cut_top(8.0);
+    let open_target = crate::attendance::find_companion_app().unwrap_or_else(|| {
+        crate::attendance::data_path()
+            .parent()
+            .map_or_else(|| ".".into(), |p| p.to_string_lossy().to_string())
+    });
+    ui.button(head.cut_right(112.0), None, "Bảng tháng / Excel", Kind::Quiet, Act::Url(open_target));
+    head.cut_right(6.0);
+    let dw = ui.p.measure(&date_text, 12.0, 500) + 6.0;
+    ui.right(&date_text, head.cut_right(dw), 12.0, 500, c.dim);
+    let dot = if att.selected_status.is_some() { c.good } else { c.warn };
+    ui.p.circle(head.x + 5.0, head.cy(), 4.0, dot);
+    ui.text("Chấm công & Nhắc việc", rect(head.x + 14.0, head.y, head.w - 14.0, head.h), 14.0, 600, c.text);
+
+    // Day selector: Hôm qua | Hôm nay | Ngày mai
+    let day_row = a.cut_top(30.0);
+    a.cut_top(8.0);
+    for (r, (offset, label)) in day_row
+        .columns(3, 6.0)
+        .into_iter()
+        .zip([(-1, "Hôm qua"), (0, "Hôm nay"), (1, "Ngày mai")])
+    {
+        let kind = if att.day_offset == offset { Kind::Primary } else { Kind::Normal };
+        ui.button(r, None, label, kind, Act::AttendanceDay(offset));
+    }
+
+    // 5 attendance statuses in 2 clean rows
+    let row1 = a.cut_top(32.0);
+    a.cut_top(6.0);
+    for (r, (code, label)) in row1
+        .columns(3, 6.0)
+        .into_iter()
+        .zip([("unit", "Tại đơn vị"), ("business_trip", "Công tác"), ("training", "Tập huấn")])
+    {
+        let kind = if att.selected_status.as_deref() == Some(code) { Kind::Primary } else { Kind::Normal };
+        ui.button(r, None, label, kind, Act::AttendanceMark(code));
+    }
+
+    let row2 = a.cut_top(32.0);
+    a.cut_top(8.0);
+    for (r, (code, label)) in row2
+        .columns(2, 6.0)
+        .into_iter()
+        .zip([("short_leave", "Nghỉ tranh thủ"), ("annual_leave", "Nghỉ phép")])
+    {
+        let kind = if att.selected_status.as_deref() == Some(code) { Kind::Primary } else { Kind::Normal };
+        ui.button(r, None, label, kind, Act::AttendanceMark(code));
+    }
+
+    // Monthly 5-status summary strip
+    let sum_r = a.cut_top(30.0);
+    ui.card(sum_r);
+    let m = att.month_counts;
+    let summary_text = format!(
+        "Tháng {}: Đơn vị {} · Công tác {} · Tập huấn {} · Tranh thủ {} · Phép {}",
+        today.m, m[0], m[1], m[2], m[3], m[4]
+    );
+    ui.text(&summary_text, sum_r.inset(10.0, 6.0), 11.0, 500, c.dim);
+
+    // Conditional <=7-day urgent reminders / reports
+    if !att.urgent_reports.is_empty() {
+        a.cut_top(8.0);
+        let h = a.cut_top(18.0);
+        ui.text("Nhắc việc / Báo cáo sắp hạn (≤ 7 ngày) — bấm để Đã nộp", h, 11.0, 600, c.warn);
+        for rep in att.urgent_reports.iter().take(3) {
+            let r = a.cut_top(34.0);
+            a.cut_top(4.0);
+            ui.card(r);
+            let mut inner = r.inset(10.0, 5.0);
+            let badge = if rep.days_left < 0 {
+                format!("Quá hạn {}N", -rep.days_left)
+            } else if rep.days_left == 0 {
+                "Hôm nay".into()
+            } else {
+                format!("Còn {}N", rep.days_left)
+            };
+            let badge_col = if rep.days_left <= 3 { c.bad } else { c.warn };
+            let bw = ui.p.measure(&badge, 11.0, 600) + 6.0;
+            ui.right(&badge, inner.cut_right(bw), 11.0, 600, badge_col);
+            ui.text(&rep.title, inner, 12.0, 600, c.text);
+            ui.spot(r, &rep.title, 10.0, Act::AttendanceDone(rep.id.clone()));
+        }
     }
 }
 
