@@ -42,7 +42,7 @@ pub fn status_label(code: &str) -> &'static str {
     STATUSES
         .iter()
         .find(|(k, _)| *k == code)
-        .map_or(code, |(_, label)| *label)
+        .map_or("Đã chấm", |(_, label)| *label)
 }
 
 pub fn find_companion_app() -> Option<String> {

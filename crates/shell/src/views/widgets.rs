@@ -200,7 +200,7 @@ fn attendance(ui: &mut Ui, mut a: Rect) {
     a.cut_top(8.0);
     let cols = day_row.columns(3, 6.0);
     for (r, (offset, label)) in cols.into_iter().zip([(-1, "Hôm qua"), (0, "Hôm nay"), (1, "Ngày mai")]) {
-        let kind = if att.day_offset == offset { Kind::Accent } else { Kind::Normal };
+        let kind = if att.day_offset == offset { Kind::Primary } else { Kind::Normal };
         ui.button(r, None, label, kind, Act::AttendanceDay(offset));
     }
 
@@ -209,7 +209,7 @@ fn attendance(ui: &mut Ui, mut a: Rect) {
         let r = a.cut_top(32.0);
         a.cut_top(4.0);
         let active = att.selected_status.as_deref() == Some(code);
-        let kind = if active { Kind::Accent } else { Kind::Normal };
+        let kind = if active { Kind::Primary } else { Kind::Normal };
         ui.button(r, None, label, kind, Act::AttendanceMark(code));
     }
 

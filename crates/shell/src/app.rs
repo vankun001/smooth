@@ -899,7 +899,7 @@ impl App {
                 let was = std::mem::replace(&mut self.st.now, util::local_now());
                 let was_day = was.div_euclid(86_400);
                 self.remind(was);
-                self.st.attendance = crate::attendance::load(Date::of(self.st.now), self.st.attendance.day_offset);
+                self.st.attendance = crate::attendance::load(smooth_core::date::Date::of(self.st.now), self.st.attendance.day_offset);
                 self.dirty |= topic::CLOCK | topic::AGENDA | topic::ATTENDANCE;
                 if self.st.now.div_euclid(86_400) != was_day {
                     self.dirty |= topic::GITHUB;
