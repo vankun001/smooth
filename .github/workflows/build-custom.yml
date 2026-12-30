@@ -1,0 +1,42 @@
+name: Build Smooth Custom (Chấm công & Báo cáo)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-smooth-win:
+    runs-on: windows-latest
+    env:
+      RUSTFLAGS: -Ctarget-feature=+crt-static
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+
+      - name: Build smooth.exe (x64 release)
+        run: cargo build --release --locked -p smooth-shell
+
+      - name: Publish smooth.exe to GitHub Release v0.7.1-chamcong
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = "v0.7.1-chamcong"
+          $exists = gh release view $tag 2>$null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $tag "target\release\smooth.exe" `
+              --title "Smooth v0.7.1 + Chấm công & Báo cáo" `
+              --notes "Bản Smooth v0.7.1 tùy biến tích hợp sẵn đảo kính **Chấm công & Báo cáo** ở bên phải thanh Taskbar Smooth:`n- Chấm công nhanh Hôm qua / Hôm nay / Ngày mai với 5 trạng thái (Làm việc tại đơn vị, Công tác, Tập huấn, Nghỉ tranh thủ, Nghỉ phép).`n- Hiển thị số báo cáo sắp đến hạn <= 7 ngày và đánh dấu Đã nộp trực tiếp.`n- Đồng bộ chung tệp dữ liệu %APPDATA%\lich-cham-cong\data.json với app Lịch Chấm Công (xuất Excel/PDF & quản lý báo cáo)."
+          } else {
+            gh release upload $tag "target\release\smooth.exe" --clobber
+          }

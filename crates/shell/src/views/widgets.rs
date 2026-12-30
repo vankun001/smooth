@@ -44,6 +44,14 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
             Island::Disk => (330.0, PAD * 2.0 + 34.0 + st.stats.disks.len().max(1) as f32 * 72.0 + 40.0),
             Island::Ai => (404.0, (PAD * 2.0 + 34.0 + if plans(st).next().is_none() { 210.0 } else { plans_height(st) }).min(max)),
             Island::Github => (400.0, 260.0),
+            Island::Attendance => {
+                let rep_h = if st.attendance.urgent_reports.is_empty() {
+                    0.0
+                } else {
+                    32.0 + st.attendance.urgent_reports.len() as f32 * 40.0
+                };
+                (400.0, (PAD * 2.0 + 30.0 + 36.0 + 5.0 * 36.0 + 44.0 + 42.0 + rep_h).min(max))
+            }
             Island::ScreenTime => (350.0, PAD * 2.0 + 40.0 + 60.0 + 118.0 + 8.0 + 6.0 * 38.0),
             Island::Wallpaper => (440.0, 460.0f32.min(max)),
             Island::Tray => super::quick::tray_size(st, ctx),
@@ -160,6 +168,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
         }
         Island::Ai => limits(ui, a),
         Island::Github => github(ui, a),
+        Island::Attendance => attendance(ui, a),
         Island::ScreenTime => screen(ui, a),
         Island::Wallpaper => {
             title(ui, &mut a, tr("Wallpaper"), "");
@@ -175,6 +184,86 @@ pub fn draw(ui: &mut Ui, w: &What) {
         }
         _ => {}
     }
+}
+
+fn attendance(ui: &mut Ui, mut a: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    let att = &st.attendance;
+    let today = Date::of(st.now);
+    let target = today.add(att.day_offset);
+    let date_text = format!("{:02}/{:02}/{}", target.d, target.m, target.y);
+
+    title(ui, &mut a, "Chấm công & Báo cáo", &date_text);
+
+    // Day selector: Hôm qua | Hôm nay | Ngày mai
+    let day_row = a.cut_top(30.0);
+    a.cut_top(8.0);
+    let cols = day_row.columns(3, 6.0);
+    for (r, (offset, label)) in cols.into_iter().zip([(-1, "Hôm qua"), (0, "Hôm nay"), (1, "Ngày mai")]) {
+        let kind = if att.day_offset == offset { Kind::Accent } else { Kind::Normal };
+        ui.button(r, None, label, kind, Act::AttendanceDay(offset));
+    }
+
+    // 5 exact Vietnamese attendance statuses
+    for (code, label) in crate::attendance::STATUSES {
+        let r = a.cut_top(32.0);
+        a.cut_top(4.0);
+        let active = att.selected_status.as_deref() == Some(code);
+        let kind = if active { Kind::Accent } else { Kind::Normal };
+        ui.button(r, None, label, kind, Act::AttendanceMark(code));
+    }
+
+    // Monthly 5-status summary card
+    a.cut_top(4.0);
+    let sum_r = a.cut_top(36.0);
+    ui.card(sum_r);
+    let m = att.month_counts;
+    let summary_text = format!(
+        "Tháng {}: ĐV {} · CT {} · TH {} · TT {} · Phép {}",
+        today.m, m[0], m[1], m[2], m[3], m[4]
+    );
+    ui.text(&summary_text, sum_r.inset(12.0, 8.0), 11.5, 500, c.dim);
+
+    // Conditional <=7-day urgent reports list
+    if !att.urgent_reports.is_empty() {
+        a.cut_top(10.0);
+        let h = a.cut_top(20.0);
+        ui.text("Cần báo cáo (≤ 7 ngày) — bấm để đánh dấu Đã nộp", h, 11.5, 600, c.warn);
+        a.cut_top(4.0);
+        for rep in &att.urgent_reports {
+            let r = a.cut_top(36.0);
+            a.cut_top(4.0);
+            ui.card(r);
+            let mut inner = r.inset(10.0, 6.0);
+            let badge = if rep.days_left < 0 {
+                format!("Quá hạn {}N", -rep.days_left)
+            } else if rep.days_left == 0 {
+                "Hôm nay".into()
+            } else {
+                format!("Còn {}N", rep.days_left)
+            };
+            let badge_col = if rep.days_left <= 3 { c.bad } else { c.warn };
+            let bw = ui.p.measure(&badge, 11.0, 600) + 6.0;
+            ui.right(&badge, inner.cut_right(bw), 11.0, 600, badge_col);
+            ui.text(&rep.title, inner, 12.0, 600, c.text);
+            ui.spot(r, &rep.title, 10.0, Act::AttendanceDone(rep.id.clone()));
+        }
+    }
+
+    // Open companion app (for full monthly table, Excel/PDF export, report manager)
+    a.cut_top(8.0);
+    let open_target = crate::attendance::find_companion_app().unwrap_or_else(|| {
+        crate::attendance::data_path()
+            .parent()
+            .map_or_else(|| ".".into(), |p| p.to_string_lossy().to_string())
+    });
+    ui.button(
+        a.cut_top(34.0),
+        None,
+        "Mở bảng tháng & Xuất Excel / Báo cáo",
+        Kind::Normal,
+        Act::Url(open_target),
+    );
 }
 
 /// The apps there was no room for on the bar.

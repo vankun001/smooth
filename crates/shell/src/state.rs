@@ -241,6 +241,9 @@ pub enum Act {
     Open(What),
     Toggle(What),
     Close,
+    AttendanceDay(i64),
+    AttendanceMark(&'static str),
+    AttendanceDone(String),
     App(String),
     /// Go to that second of the song.
     Seek(f64),
@@ -733,6 +736,7 @@ pub struct State {
     pub accounts: Vec<Plan>,
     pub found: crate::jobs::Found,
     pub github: Vec<(Date, u8, u32)>,
+    pub attendance: crate::attendance::AttendanceState,
     pub update: Update,
     /// A small picture of the desktop of each screen.
     pub desktops: std::collections::HashMap<isize, Rc<Bitmap>>,
@@ -934,6 +938,7 @@ impl State {
             accounts: vec![],
             found: Default::default(),
             github: vec![],
+            attendance: crate::attendance::load(Date::of(now), 0),
             update: Update::default(),
             desktops: Default::default(),
             desks: Default::default(),

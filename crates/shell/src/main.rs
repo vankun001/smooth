@@ -2,6 +2,7 @@
 mod acts;
 mod app;
 mod ask;
+mod attendance;
 mod clips;
 mod drop;
 mod guard;

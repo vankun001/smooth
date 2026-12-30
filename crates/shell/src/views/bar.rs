@@ -225,6 +225,19 @@ fn detail(st: &State, i: Island, monitor: isize) -> String {
             all.join(comma())
         }
         Island::ScreenTime => span(st.screen.total(Date::of(st.now))),
+        Island::Attendance => {
+            let st_label = st
+                .attendance
+                .today_status
+                .as_deref()
+                .map_or("Chưa chấm công hôm nay", crate::attendance::status_label);
+            let n = st.attendance.urgent_reports.len();
+            if n > 0 {
+                format!("{st_label} · {n} báo cáo sắp hạn")
+            } else {
+                st_label.to_string()
+            }
+        }
         Island::Pill if st.pill(monitor) == Pill::Idle => match &st.weather {
             Some(w) if st.cfg.pill.at_rest == AtRest::Weather => degrees(st, w.temp) + comma() + super::widgets::sky_name(w.sky),
             _ => resting(st),
@@ -259,6 +272,7 @@ fn whole(st: &State, i: Island, monitor: isize) -> Option<(String, Act)> {
         Island::Github => w("GitHub"),
         Island::ScreenTime => w("Screen time"),
         Island::Wallpaper => w("Wallpaper"),
+        Island::Attendance => Some(("Chấm công & Báo cáo".into(), Act::Toggle(What::Widget(i)))),
         Island::ShowDesktop => Some((super::settings::island_name(i).into(), Act::ShowDesktop)),
         Island::Status | Island::Apps | Island::Tray | Island::Desktops => None,
     }
@@ -918,6 +932,34 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             for (i, level) in week.into_iter().enumerate() {
                 f.add(10.0, |ui, r| ui.p.fill(r.center(10.0, 10.0), 3.0, level_color(&c, level)));
                 f.gap(if i < 6 { 3.0 } else { 0.0 });
+            }
+        }
+        Island::Attendance if f.down => {
+            let dot = if st.attendance.today_status.is_some() { c.good } else { c.warn };
+            f.gap(4.0);
+            f.add(10.0, |ui, r| ui.p.circle(r.cx(), r.cy(), 4.0, dot));
+            f.gap(3.0);
+            f.text("Công", 11.5, 600, c.text);
+            let n = st.attendance.urgent_reports.len();
+            if n > 0 {
+                let col = if st.attendance.urgent_reports.iter().any(|r| r.days_left <= 3) { c.bad } else { c.warn };
+                f.gap(3.0);
+                f.text(&format!("{n} BC"), 11.0, 600, col);
+            }
+            f.gap(4.0);
+        }
+        Island::Attendance => {
+            let dot = if st.attendance.today_status.is_some() { c.good } else { c.warn };
+            f.add(8.0, |ui, r| ui.p.circle(r.cx(), r.cy(), 3.5, dot));
+            f.gap(6.0);
+            f.text("Chấm công", 13.0, 600, c.text);
+            let n = st.attendance.urgent_reports.len();
+            if n > 0 {
+                let col = if st.attendance.urgent_reports.iter().any(|r| r.days_left <= 3) { c.bad } else { c.warn };
+                f.gap(9.0);
+                f.add(8.0, |ui, r| ui.p.circle(r.cx(), r.cy(), 3.5, col));
+                f.gap(5.0);
+                f.text(&format!("{n} báo cáo"), 12.5, 600, col);
             }
         }
         // Only the app used most, and the hours above the minutes.

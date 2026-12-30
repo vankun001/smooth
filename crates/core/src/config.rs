@@ -227,6 +227,7 @@ pub enum Island {
     Tray,
     Desktops,
     ShowDesktop,
+    Attendance,
 }
 
 impl Island {
@@ -246,6 +247,7 @@ impl Island {
         Island::Tray,
         Island::Desktops,
         Island::ShowDesktop,
+        Island::Attendance,
     ];
     /// Those that measure the computer.
     pub fn meter(self) -> bool {
@@ -1133,7 +1135,7 @@ impl Default for Bar {
             edge: Edge::Bottom,
             order: vec![Disk, Memory, Cpu, Status, Pill, Apps, Ai],
             left: vec![],
-            right: vec![],
+            right: vec![Attendance],
             locked: false,
             all_screens: true,
             screens: BTreeMap::new(),

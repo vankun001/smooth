@@ -144,6 +144,24 @@ impl App {
                 }
             }
             Act::Close => self.close(true),
+            Act::AttendanceDay(offset) => {
+                let today = smooth_core::date::Date::of(self.st.now);
+                self.st.attendance = crate::attendance::load(today, offset);
+                self.dirty |= topic::ATTENDANCE;
+            }
+            Act::AttendanceMark(status) => {
+                let today = smooth_core::date::Date::of(self.st.now);
+                let target = today.add(self.st.attendance.day_offset);
+                crate::attendance::mark_day(target, status);
+                self.st.attendance = crate::attendance::load(today, self.st.attendance.day_offset);
+                self.dirty |= topic::ATTENDANCE;
+            }
+            Act::AttendanceDone(id) => {
+                let today = smooth_core::date::Date::of(self.st.now);
+                crate::attendance::complete_report(&id);
+                self.st.attendance = crate::attendance::load(today, self.st.attendance.day_offset);
+                self.dirty |= topic::ATTENDANCE;
+            }
             // The menu has the keyboard at the moment.
             Act::Keyboard(id) => self.type_with(if self.before != 0 { self.before } else { wins::foreground() }, id),
 
