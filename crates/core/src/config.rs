@@ -253,9 +253,9 @@ impl Island {
     pub fn meter(self) -> bool {
         matches!(self, Island::Memory | Island::Cpu | Island::Gpu | Island::Disk | Island::Network)
     }
-    /// The pill, the apps and the clock are the bar itself; the rest can be switched off.
+    /// The apps and the clock are the bar itself; the rest (including the center pill) can be switched off.
     pub fn fixed(self) -> bool {
-        matches!(self, Island::Pill | Island::Apps | Island::Status)
+        matches!(self, Island::Apps | Island::Status)
     }
 }
 
@@ -1133,7 +1133,7 @@ impl Default for Bar {
         use Island::*;
         Self {
             edge: Edge::Bottom,
-            order: vec![Disk, Memory, Cpu, Status, Pill, Apps, Ai],
+            order: vec![Status, Apps],
             left: vec![],
             right: vec![Attendance],
             locked: false,

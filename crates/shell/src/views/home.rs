@@ -1,4 +1,5 @@
-//! The pill's main panel: music, timer, things kept, the day.
+//! The pill's main panel: unified Weather, Attendance, and Reports menu.
+#![allow(dead_code)]
 use super::bar::{greeting, music_color};
 use crate::state::*;
 use crate::ui::*;
@@ -53,9 +54,7 @@ struct Parts {
     events: usize,
 }
 fn attendance_home_height(st: &State) -> f32 {
-    let n = st.attendance.urgent_reports.len().min(3);
-    let rep_h = if n == 0 { 0.0 } else { 26.0 + n as f32 * 38.0 };
-    28.0 + 8.0 + 30.0 + 8.0 + 32.0 + 6.0 + 32.0 + 8.0 + 30.0 + rep_h + PAD
+    super::widgets::attendance_panel_height(st, false) + PAD
 }
 
 impl Parts {
@@ -111,7 +110,7 @@ pub fn crowded_out(st: &State, ctx: Ctx) -> bool {
 }
 
 pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
-    (W, parts(st, ctx).height(st, weeks(st)).min(ctx.h - 24.0))
+    (416.0, (PAD * 2.0 + super::widgets::attendance_panel_height(st, true)).min(ctx.h - 24.0))
 }
 
 pub fn player_size(st: &State) -> (f32, f32) {
@@ -136,181 +135,8 @@ fn no_words(ui: &mut Ui, list: Rect) {
 }
 
 pub fn draw(ui: &mut Ui) {
-    let (st, c) = (ui.st, ui.c);
-    let parts = parts(st, ui.ctx);
-    let mut a = ui.p.area().inset(PAD, PAD);
-    let mut head = a.cut_top(50.0);
-    a.cut_top(12.0);
-    let set = head.cut_right(36.0);
-    ui.icon_button(set.center(34.0, 34.0), g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::General)));
-    if let Some(r) = st.update.newer() {
-        let b = head.cut_right(36.0).center(30.0, 30.0);
-        ui.chosen(b, 15.0, 0.18);
-        ui.p.icon(g::DOWNLOAD, b, 14.0, c.accent);
-        ui.spot(b, &tr("Update to {}").replace("{}", &r.version.to_string()), 15.0, Act::Open(What::Update));
-        head.cut_right(8.0);
-    }
-    let time = st.clock(minutes(st.now));
-    let w = ui.p.measure(&time, 30.0, 600) + 6.0;
-    ui.right(&time, head.cut_right(w), 30.0, 600, c.text);
-    head.cut_right(10.0);
-    ui.text(&greeting(st), rect(head.x, head.y + 2.0, head.w, 26.0), 19.0, 600, c.text);
-    let mut date = capital(&st.long_date(st.today()));
-    if let Some(d) = st.second(st.today()) {
-        date += &format!(" · {}", d.full);
-    }
-    ui.text(&date, rect(head.x, head.y + 28.0, head.w, 18.0), 12.5, 400, c.dim);
-
-    if parts.media {
-        media(ui, a.cut_top(116.0));
-        a.cut_top(10.0);
-    }
-    if parts.timer {
-        timer(ui, a.cut_top(52.0));
-        a.cut_top(10.0);
-    }
-    if let (Some(on), Some(height)) = (tab(st), parts.list) {
-        if tabs(st).len() > 1 {
-            let items: Vec<_> = tabs(st)
-                .into_iter()
-                .map(|t| {
-                    let (name, n) = match t {
-                        Tab::Stash => (tr("Stash"), 0),
-                        Tab::Todo => (tr("To do"), st.todos.iter().filter(|t| !t.done).count()),
-                        Tab::Notes => (tr("Notifications"), st.unread()),
-                        Tab::Lyrics => (tr("Lyrics"), 0),
-                    };
-                    (if n > 0 { format!("{name}  {n}") } else { name.to_string() }, t == on, Act::Tab(t))
-                })
-                .collect();
-            ui.segments(a.cut_top(36.0), &items);
-            a.cut_top(10.0);
-        }
-        let mut list = a.cut_top(height);
-        a.cut_top(10.0);
-        if on == Tab::Todo {
-            ui.field(list.cut_bottom(36.0), Field::Todo, tr("Add a to-do"), Some(g::ADD), 13.0);
-            list.cut_bottom(6.0);
-        }
-        let rows = rows(st, on);
-        if on == Tab::Notes && rows > 0 {
-            ui.button(list.cut_bottom(28.0).center(170.0, 28.0), None, tr("Clear everything"), Kind::Quiet, Act::NotesClear);
-            list.cut_bottom(6.0);
-        }
-        if rows == 0 {
-            match on {
-                Tab::Stash => ui.empty(list, g::STASH, tr("Nothing here yet"), tr("What you copy waits here for you")),
-                Tab::Todo => ui.empty(list, g::TODO, tr("All done"), tr("Write down what you must not forget")),
-                Tab::Notes if st.notes_denied => {
-                    ui.empty(rect(list.x, list.y, list.w, list.h - 40.0), g::BELL, tr("Windows is not sharing notifications"), tr("Allow access in Windows settings"));
-                    let b = rect(list.cx() - 80.0, list.bottom() - 44.0, 160.0, 32.0);
-                    ui.button(b, None, tr("Open settings"), Kind::Normal, Act::Url("ms-settings:privacy-notifications".into()));
-                }
-                Tab::Notes => ui.empty(list, g::BELL, tr("No notifications"), tr("Enjoy the quiet")),
-                Tab::Lyrics => no_words(ui, list),
-            }
-        } else {
-            let extra = if on == Tab::Stash { 34.0 } else { 0.0 };
-            ui.out.body = Some((list, rows as f32 * row_height(on) + extra));
-        }
-    }
-    if st.cfg.home.calendar {
-        attendance_home(ui, a);
-    }
-}
-
-fn attendance_home(ui: &mut Ui, mut a: Rect) {
-    let (st, c) = (ui.st, ui.c);
-    let att = &st.attendance;
-    let today = smooth_core::date::Date::of(st.now);
-    let target = today.add(att.day_offset);
-    let date_text = format!("{:02}/{:02}/{}", target.d, target.m, target.y);
-
-    // Header row: Chấm công & Nhắc việc + date + companion app button
-    let mut head = a.cut_top(28.0);
-    a.cut_top(8.0);
-    let open_target = crate::attendance::find_companion_app().unwrap_or_else(|| {
-        crate::attendance::data_path()
-            .parent()
-            .map_or_else(|| ".".into(), |p| p.to_string_lossy().to_string())
-    });
-    ui.button(head.cut_right(112.0), None, "Bảng tháng / Excel", Kind::Quiet, Act::Url(open_target));
-    head.cut_right(6.0);
-    let dw = ui.p.measure(&date_text, 12.0, 500) + 6.0;
-    ui.right(&date_text, head.cut_right(dw), 12.0, 500, c.dim);
-    let dot = if att.selected_status.is_some() { c.good } else { c.warn };
-    ui.p.circle(head.x + 5.0, head.cy(), 4.0, dot);
-    ui.text("Chấm công & Nhắc việc", rect(head.x + 14.0, head.y, head.w - 14.0, head.h), 14.0, 600, c.text);
-
-    // Day selector: Hôm qua | Hôm nay | Ngày mai
-    let day_row = a.cut_top(30.0);
-    a.cut_top(8.0);
-    for (r, (offset, label)) in day_row
-        .columns(3, 6.0)
-        .into_iter()
-        .zip([(-1, "Hôm qua"), (0, "Hôm nay"), (1, "Ngày mai")])
-    {
-        let kind = if att.day_offset == offset { Kind::Primary } else { Kind::Normal };
-        ui.button(r, None, label, kind, Act::AttendanceDay(offset));
-    }
-
-    // 5 attendance statuses in 2 clean rows
-    let row1 = a.cut_top(32.0);
-    a.cut_top(6.0);
-    for (r, (code, label)) in row1
-        .columns(3, 6.0)
-        .into_iter()
-        .zip([("unit", "Tại đơn vị"), ("business_trip", "Công tác"), ("training", "Tập huấn")])
-    {
-        let kind = if att.selected_status.as_deref() == Some(code) { Kind::Primary } else { Kind::Normal };
-        ui.button(r, None, label, kind, Act::AttendanceMark(code));
-    }
-
-    let row2 = a.cut_top(32.0);
-    a.cut_top(8.0);
-    for (r, (code, label)) in row2
-        .columns(2, 6.0)
-        .into_iter()
-        .zip([("short_leave", "Nghỉ tranh thủ"), ("annual_leave", "Nghỉ phép")])
-    {
-        let kind = if att.selected_status.as_deref() == Some(code) { Kind::Primary } else { Kind::Normal };
-        ui.button(r, None, label, kind, Act::AttendanceMark(code));
-    }
-
-    // Monthly 5-status summary strip
-    let sum_r = a.cut_top(30.0);
-    ui.card(sum_r);
-    let m = att.month_counts;
-    let summary_text = format!(
-        "Tháng {}: Đơn vị {} · Công tác {} · Tập huấn {} · Tranh thủ {} · Phép {}",
-        today.m, m[0], m[1], m[2], m[3], m[4]
-    );
-    ui.text(&summary_text, sum_r.inset(10.0, 6.0), 11.0, 500, c.dim);
-
-    // Conditional <=7-day urgent reminders / reports
-    if !att.urgent_reports.is_empty() {
-        a.cut_top(8.0);
-        let h = a.cut_top(18.0);
-        ui.text("Nhắc việc / Báo cáo sắp hạn (≤ 7 ngày) — bấm để Đã nộp", h, 11.0, 600, c.warn);
-        for rep in att.urgent_reports.iter().take(3) {
-            let r = a.cut_top(34.0);
-            a.cut_top(4.0);
-            ui.card(r);
-            let mut inner = r.inset(10.0, 5.0);
-            let badge = if rep.days_left < 0 {
-                format!("Quá hạn {}N", -rep.days_left)
-            } else if rep.days_left == 0 {
-                "Hôm nay".into()
-            } else {
-                format!("Còn {}N", rep.days_left)
-            };
-            let badge_col = if rep.days_left <= 3 { c.bad } else { c.warn };
-            let bw = ui.p.measure(&badge, 11.0, 600) + 6.0;
-            ui.right(&badge, inner.cut_right(bw), 11.0, 600, badge_col);
-            ui.text(&rep.title, inner, 12.0, 600, c.text);
-            ui.spot(r, &rep.title, 10.0, Act::AttendanceDone(rep.id.clone()));
-        }
-    }
+    let a = ui.p.area().inset(PAD, PAD);
+    super::widgets::draw_attendance_panel(ui, a, true);
 }
 
 /// How many weeks the calendar of the clock shows: always as many as the longest month has, so that it stays as it is while

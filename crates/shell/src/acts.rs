@@ -147,20 +147,27 @@ impl App {
             Act::AttendanceDay(offset) => {
                 let today = smooth_core::date::Date::of(self.st.now);
                 self.st.attendance = crate::attendance::load(today, offset);
-                self.dirty |= topic::ATTENDANCE;
+                self.dirty |= topic::ATTENDANCE | topic::VIEW;
             }
             Act::AttendanceMark(status) => {
                 let today = smooth_core::date::Date::of(self.st.now);
-                let target = today.add(self.st.attendance.day_offset);
+                let offset = self.st.attendance.day_offset;
+                let target = today.add(offset);
+                self.st.attendance.apply_mark_in_memory(status);
                 crate::attendance::mark_day(target, status);
-                self.st.attendance = crate::attendance::load(today, self.st.attendance.day_offset);
-                self.dirty |= topic::ATTENDANCE;
+                let reloaded = crate::attendance::load(today, offset);
+                if reloaded.selected_status.is_some() {
+                    self.st.attendance = reloaded;
+                }
+                self.dirty |= topic::ATTENDANCE | topic::VIEW;
             }
             Act::AttendanceDone(id) => {
                 let today = smooth_core::date::Date::of(self.st.now);
+                let offset = self.st.attendance.day_offset;
+                self.st.attendance.apply_done_in_memory(&id);
                 crate::attendance::complete_report(&id);
-                self.st.attendance = crate::attendance::load(today, self.st.attendance.day_offset);
-                self.dirty |= topic::ATTENDANCE;
+                self.st.attendance = crate::attendance::load(today, offset);
+                self.dirty |= topic::ATTENDANCE | topic::VIEW;
             }
             // The menu has the keyboard at the moment.
             Act::Keyboard(id) => self.type_with(if self.before != 0 { self.before } else { wins::foreground() }, id),

@@ -201,11 +201,36 @@ pub fn complete_report(report_id: &str) {
     let mut data = read_json();
     if let Some(arr) = data["reports"].as_array_mut() {
         for r in arr.iter_mut() {
-            if r["id"].as_str() == Some(report_id) {
+            let matches_id = !report_id.is_empty() && r["id"].as_str() == Some(report_id);
+            let matches_title = r["title"].as_str() == Some(report_id);
+            if matches_id || matches_title {
                 r["status"] = json!("completed");
                 break;
             }
         }
     }
     write_json_atomic(&data);
+}
+
+impl AttendanceState {
+    pub fn apply_mark_in_memory(&mut self, status: &str) {
+        let prev = self.selected_status.clone();
+        self.selected_status = Some(status.to_string());
+        if self.day_offset == 0 {
+            self.today_status = Some(status.to_string());
+        }
+        if let Some(old) = prev.as_deref() {
+            if let Some(idx) = STATUSES.iter().position(|(c, _)| *c == old) {
+                self.month_counts[idx] = self.month_counts[idx].saturating_sub(1);
+            }
+        }
+        if let Some(idx) = STATUSES.iter().position(|(c, _)| *c == status) {
+            self.month_counts[idx] += 1;
+        }
+    }
+
+    pub fn apply_done_in_memory(&mut self, report_id: &str) {
+        self.urgent_reports
+            .retain(|r| r.id != report_id && r.title != report_id);
+    }
 }

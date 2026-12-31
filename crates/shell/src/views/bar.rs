@@ -935,6 +935,11 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             }
         }
         Island::Attendance if f.down => {
+            if let Some(w) = &st.weather {
+                f.gap(3.0);
+                f.text(sky_glyph(w.sky, w.day), 14.0, 400, c.text);
+                f.text(&degrees(st, w.temp), 12.0, 600, c.text);
+            }
             let dot = if st.attendance.today_status.is_some() { c.good } else { c.warn };
             f.gap(4.0);
             f.add(10.0, |ui, r| ui.p.circle(r.cx(), r.cy(), 4.0, dot));
@@ -949,6 +954,14 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             f.gap(4.0);
         }
         Island::Attendance => {
+            if let Some(w) = &st.weather {
+                f.text(sky_glyph(w.sky, w.day), 15.0, 400, c.text);
+                f.gap(5.0);
+                f.text(&degrees(st, w.temp), 13.0, 600, c.text);
+                f.gap(8.0);
+                f.text("·", 13.0, 600, c.faint);
+                f.gap(8.0);
+            }
             let dot = if st.attendance.today_status.is_some() { c.good } else { c.warn };
             f.add(8.0, |ui, r| ui.p.circle(r.cx(), r.cy(), 3.5, dot));
             f.gap(6.0);
@@ -956,10 +969,14 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             let n = st.attendance.urgent_reports.len();
             if n > 0 {
                 let col = if st.attendance.urgent_reports.iter().any(|r| r.days_left <= 3) { c.bad } else { c.warn };
-                f.gap(9.0);
-                f.add(8.0, |ui, r| ui.p.circle(r.cx(), r.cy(), 3.5, col));
-                f.gap(5.0);
-                f.text(&format!("{n} báo cáo"), 12.5, 600, col);
+                let badge = format!("{n} báo cáo");
+                let bw = f.wide(&badge, 11.5, 600).ceil() + 14.0;
+                f.gap(8.0);
+                f.add(bw, |ui, r| {
+                    let pill = r.center(bw, 22.0);
+                    ui.p.fill(pill, 11.0, col.alpha(0.20));
+                    ui.center(&badge, pill, 11.5, 600, col);
+                });
             }
         }
         // Only the app used most, and the hours above the minutes.

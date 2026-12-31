@@ -44,14 +44,7 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
             Island::Disk => (330.0, PAD * 2.0 + 34.0 + st.stats.disks.len().max(1) as f32 * 72.0 + 40.0),
             Island::Ai => (404.0, (PAD * 2.0 + 34.0 + if plans(st).next().is_none() { 210.0 } else { plans_height(st) }).min(max)),
             Island::Github => (400.0, 260.0),
-            Island::Attendance => {
-                let rep_h = if st.attendance.urgent_reports.is_empty() {
-                    0.0
-                } else {
-                    32.0 + st.attendance.urgent_reports.len() as f32 * 40.0
-                };
-                (400.0, (PAD * 2.0 + 30.0 + 36.0 + 5.0 * 36.0 + 44.0 + 42.0 + rep_h).min(max))
-            }
+            Island::Attendance => (416.0, (PAD * 2.0 + attendance_panel_height(st, true)).min(max)),
             Island::ScreenTime => (350.0, PAD * 2.0 + 40.0 + 60.0 + 118.0 + 8.0 + 6.0 * 38.0),
             Island::Wallpaper => (440.0, 460.0f32.min(max)),
             Island::Tray => super::quick::tray_size(st, ctx),
@@ -168,7 +161,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
         }
         Island::Ai => limits(ui, a),
         Island::Github => github(ui, a),
-        Island::Attendance => attendance(ui, a),
+        Island::Attendance => draw_attendance_panel(ui, a, true),
         Island::ScreenTime => screen(ui, a),
         Island::Wallpaper => {
             title(ui, &mut a, tr("Wallpaper"), "");
@@ -186,55 +179,159 @@ pub fn draw(ui: &mut Ui, w: &What) {
     }
 }
 
-fn attendance(ui: &mut Ui, mut a: Rect) {
+pub fn attendance_panel_height(st: &State, _show_title: bool) -> f32 {
+    let n = st.attendance.urgent_reports.len().min(4);
+    let head_h = 34.0 + 8.0;
+    // Card 1: Weather
+    let weather_card_h = 74.0 + 10.0;
+    // Card 2: Attendance (day segments + 5 status pill chips + monthly summary)
+    let att_card_h = 168.0 + 10.0;
+    // Card 3: Reports (always shown as a clean card)
+    let rep_card_h = if n == 0 { 72.0 } else { 40.0 + n as f32 * 38.0 } + 10.0;
+    let foot_h = 36.0;
+    head_h + weather_card_h + att_card_h + rep_card_h + foot_h
+}
+
+/// Draws a full-pill rounded chip button (matches Smooth's native rounded glass look).
+fn pill_chip(ui: &mut Ui, r: Rect, label: &str, active: bool, dot_col: smooth_core::Color, act: Act) {
+    let q = r.h / 2.0;
+    if active {
+        ui.p.fill(r, q, ui.c.accent);
+        ui.center(label, r.inset(10.0, 0.0), 12.5, 600, ui.c.on_accent);
+    } else {
+        ui.plate(r, q, ui.c.track);
+        ui.p.circle(r.x + 13.0, r.cy(), 3.5, dot_col);
+        ui.text(label, rect(r.x + 22.0, r.y, r.w - 28.0, r.h), 12.5, 500, ui.c.text);
+    }
+    ui.spot(r, label, q, act);
+}
+
+pub fn draw_attendance_panel(ui: &mut Ui, mut a: Rect, _show_title: bool) {
     let (st, c) = (ui.st, ui.c);
     let att = &st.attendance;
     let today = Date::of(st.now);
     let target = today.add(att.day_offset);
     let date_text = format!("{:02}/{:02}/{}", target.d, target.m, target.y);
 
-    title(ui, &mut a, "Chấm công & Báo cáo", &date_text);
-
-    // Day selector: Hôm qua | Hôm nay | Ngày mai
-    let day_row = a.cut_top(30.0);
+    // Compact header: Menu chính + date + Settings icon
+    let mut head = a.cut_top(34.0);
     a.cut_top(8.0);
-    let cols = day_row.columns(3, 6.0);
-    for (r, (offset, label)) in cols.into_iter().zip([(-1, "Hôm qua"), (0, "Hôm nay"), (1, "Ngày mai")]) {
-        let kind = if att.day_offset == offset { Kind::Primary } else { Kind::Normal };
-        ui.button(r, None, label, kind, Act::AttendanceDay(offset));
+    let gear = head.cut_right(32.0);
+    ui.icon_button(gear.center(30.0, 30.0), g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::General)));
+    head.cut_right(6.0);
+    let dw = ui.p.measure(&date_text, 12.5, 500) + 6.0;
+    ui.right(&date_text, head.cut_right(dw), 12.5, 500, c.dim);
+    ui.text("Menu chính", head, 16.0, 600, c.text);
+
+    // Card 1 — Thời tiết
+    let w_card = a.cut_top(74.0);
+    a.cut_top(10.0);
+    ui.card(w_card);
+    let mut wi = w_card.inset(14.0, 12.0);
+    if let Some(w) = &st.weather {
+        let town = st.cfg.weather.town.as_ref().map_or("Thời tiết", |t| t.name.as_str());
+        ui.p.text(sky_glyph(w.sky, w.day), wi.cut_left(44.0), Ui::style(32.0, 400, c.text, smooth_compose::Align::Center));
+        wi.cut_left(8.0);
+        let deg = degrees(st, w.temp);
+        let deg_w = ui.p.measure(&deg, 26.0, 600).max(52.0) + 6.0;
+        ui.text(&deg, wi.cut_left(deg_w), 26.0, 600, c.text);
+        let sub = match w.days.first() {
+            Some(d) => format!("{} · {}–{}", sky_name(w.sky), degrees(st, d.low), degrees(st, d.high)),
+            None => sky_name(w.sky).to_string(),
+        };
+        ui.right(town, rect(wi.x, wi.y + 4.0, wi.w, 20.0), 13.5, 600, c.text);
+        ui.right(&sub, rect(wi.x, wi.y + 26.0, wi.w, 18.0), 11.5, 400, c.dim);
+        ui.spot(w_card, town, 16.0, Act::Open(What::Weather));
+    } else {
+        ui.p.icon(g::SUN, wi.cut_left(36.0), 22.0, c.dim);
+        wi.cut_left(8.0);
+        ui.text("Thời tiết", rect(wi.x, wi.y + 4.0, wi.w, 20.0), 14.0, 600, c.text);
+        ui.text("Bấm để chọn khu vực trong cài đặt", rect(wi.x, wi.y + 26.0, wi.w, 18.0), 11.5, 400, c.dim);
+        ui.spot(w_card, "Thời tiết", 16.0, Act::Open(What::Settings(Page::Feeds)));
     }
 
-    // 5 exact Vietnamese attendance statuses
-    for (code, label) in crate::attendance::STATUSES {
-        let r = a.cut_top(32.0);
-        a.cut_top(4.0);
+    // Card 2 — Chấm công
+    let att_card = a.cut_top(168.0);
+    a.cut_top(10.0);
+    ui.card(att_card);
+    let mut inner = att_card.inset(12.0, 12.0);
+
+    // Rounded pill segmented control: Hôm qua | Hôm nay | Ngày mai
+    let seg_items = vec![
+        ("Hôm qua".to_string(), att.day_offset == -1, Act::AttendanceDay(-1)),
+        ("Hôm nay".to_string(), att.day_offset == 0, Act::AttendanceDay(0)),
+        ("Ngày mai".to_string(), att.day_offset == 1, Act::AttendanceDay(1)),
+    ];
+    ui.segments(inner.cut_top(34.0), &seg_items);
+    inner.cut_top(8.0);
+
+    let row1 = inner.cut_top(34.0);
+    inner.cut_top(8.0);
+    for (r, (code, label, col)) in row1.columns(3, 8.0).into_iter().zip([
+        ("unit", "Tại đơn vị", c.good),
+        ("business_trip", "Công tác", c.accent),
+        ("training", "Tập huấn", c.accent),
+    ]) {
         let active = att.selected_status.as_deref() == Some(code);
-        let kind = if active { Kind::Primary } else { Kind::Normal };
-        ui.button(r, None, label, kind, Act::AttendanceMark(code));
+        pill_chip(ui, r, label, active, col, Act::AttendanceMark(code));
     }
 
-    // Monthly 5-status summary card
-    a.cut_top(4.0);
-    let sum_r = a.cut_top(36.0);
-    ui.card(sum_r);
+    let row2 = inner.cut_top(34.0);
+    inner.cut_top(8.0);
+    for (r, (code, label, col)) in row2.columns(2, 8.0).into_iter().zip([
+        ("short_leave", "Nghỉ tranh thủ", c.warn),
+        ("annual_leave", "Nghỉ phép", c.bad),
+    ]) {
+        let active = att.selected_status.as_deref() == Some(code);
+        pill_chip(ui, r, label, active, col, Act::AttendanceMark(code));
+    }
+
     let m = att.month_counts;
-    let summary_text = format!(
-        "Tháng {}: ĐV {} · CT {} · TH {} · TT {} · Phép {}",
+    let sum_text = format!(
+        "Tháng {}: ĐV {} · CT {} · TH {} · Tranh thủ {} · Phép {}",
         today.m, m[0], m[1], m[2], m[3], m[4]
     );
-    ui.text(&summary_text, sum_r.inset(12.0, 8.0), 11.5, 500, c.dim);
+    ui.center(&sum_text, inner, 11.5, 500, c.dim);
 
-    // Conditional <=7-day urgent reports list
-    if !att.urgent_reports.is_empty() {
-        a.cut_top(10.0);
-        let h = a.cut_top(20.0);
-        ui.text("Cần báo cáo (≤ 7 ngày) — bấm để đánh dấu Đã nộp", h, 11.5, 600, c.warn);
-        a.cut_top(4.0);
-        for rep in &att.urgent_reports {
-            let r = a.cut_top(36.0);
-            a.cut_top(4.0);
-            ui.card(r);
-            let mut inner = r.inset(10.0, 6.0);
+    // Card 3 — Báo cáo & Nhắc việc (≤ 7 ngày)
+    let shown_reps: Vec<_> = att.urgent_reports.iter().take(4).collect();
+    let rep_h = if shown_reps.is_empty() { 72.0 } else { 40.0 + shown_reps.len() as f32 * 38.0 };
+    let rep_card = a.cut_top(rep_h);
+    a.cut_top(10.0);
+    ui.card(rep_card);
+    let mut rbox = rep_card.inset(12.0, 10.0);
+    let mut rhead = rbox.cut_top(18.0);
+    rbox.cut_top(6.0);
+    let rep_count = att.urgent_reports.len();
+    if rep_count > 0 {
+        let hint = "Bấm để hoàn thành";
+        let hw = ui.p.measure(hint, 11.0, 400) + 4.0;
+        ui.right(hint, rhead.cut_right(hw), 11.0, 400, c.faint);
+    }
+    ui.text(
+        &if rep_count > 0 {
+            format!("Báo cáo cần làm ({rep_count})")
+        } else {
+            "Báo cáo & Nhắc việc".to_string()
+        },
+        rhead,
+        12.0,
+        600,
+        if rep_count > 0 { c.warn } else { c.dim },
+    );
+
+    if shown_reps.is_empty() {
+        ui.text("Không có báo cáo gấp trong 7 ngày tới", rbox.cut_top(28.0), 12.5, 400, c.faint);
+    } else {
+        for rep in shown_reps {
+            let row = rbox.cut_top(34.0);
+            rbox.cut_top(4.0);
+            ui.plate(row, 17.0, c.well);
+            let mut ri = row.inset(10.0, 0.0);
+            let chk = ri.cut_left(18.0);
+            ui.p.stroke(chk.center(14.0, 14.0), 7.0, 1.5, c.dim);
+            ri.cut_left(6.0);
+
             let badge = if rep.days_left < 0 {
                 format!("Quá hạn {}N", -rep.days_left)
             } else if rep.days_left == 0 {
@@ -243,27 +340,29 @@ fn attendance(ui: &mut Ui, mut a: Rect) {
                 format!("Còn {}N", rep.days_left)
             };
             let badge_col = if rep.days_left <= 3 { c.bad } else { c.warn };
-            let bw = ui.p.measure(&badge, 11.0, 600) + 6.0;
-            ui.right(&badge, inner.cut_right(bw), 11.0, 600, badge_col);
-            ui.text(&rep.title, inner, 12.0, 600, c.text);
-            ui.spot(r, &rep.title, 10.0, Act::AttendanceDone(rep.id.clone()));
+            let bw = ui.p.measure(&badge, 11.0, 600) + 14.0;
+            let br = ri.cut_right(bw).center(bw, 22.0);
+            ui.p.fill(br, 11.0, badge_col.alpha(0.18));
+            ui.center(&badge, br, 11.0, 600, badge_col);
+            ri.cut_right(6.0);
+
+            ui.text(&rep.title, ri, 12.5, 600, c.text);
+            let key = if rep.id.is_empty() { rep.title.clone() } else { rep.id.clone() };
+            ui.spot(row, &rep.title, 17.0, Act::AttendanceDone(key));
         }
     }
 
-    // Open companion app (for full monthly table, Excel/PDF export, report manager)
-    a.cut_top(8.0);
+    // Bottom full-pill button to open full monthly table & Excel/PDF exporter
     let open_target = crate::attendance::find_companion_app().unwrap_or_else(|| {
         crate::attendance::data_path()
             .parent()
             .map_or_else(|| ".".into(), |p| p.to_string_lossy().to_string())
     });
-    ui.button(
-        a.cut_top(34.0),
-        None,
-        "Mở bảng tháng & Xuất Excel / Báo cáo",
-        Kind::Normal,
-        Act::Url(open_target),
-    );
+    let foot = a.cut_top(36.0);
+    let q = foot.h / 2.0;
+    ui.plate(foot, q, c.track);
+    ui.center("Mở bảng tháng & Xuất Excel / Báo cáo", foot, 12.5, 600, c.text);
+    ui.spot(foot, "Mở bảng tháng & Xuất Excel / Báo cáo", q, Act::Url(open_target));
 }
 
 /// The apps there was no room for on the bar.
