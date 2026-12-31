@@ -1,11 +1,11 @@
 //! The pill's main panel: unified Weather, Attendance, and Reports menu.
 #![allow(dead_code)]
-use super::bar::{greeting, music_color};
+use super::bar::music_color;
 use crate::state::*;
 use crate::ui::*;
 use smooth_compose::Align;
-use smooth_core::date::{countdown, minutes, part, Part};
-use smooth_core::i18n::{capital, pair, tr, weekday_short};
+use smooth_core::date::{countdown, part, Part};
+use smooth_core::i18n::{pair, tr, weekday_short};
 use smooth_core::stash::StashKind;
 use smooth_core::{rect, Rect};
 

@@ -193,7 +193,7 @@ pub fn attendance_panel_height(st: &State, _show_title: bool) -> f32 {
 }
 
 /// Draws a full-pill rounded chip button (matches Smooth's native rounded glass look).
-fn pill_chip(ui: &mut Ui, r: Rect, label: &str, active: bool, dot_col: smooth_core::Color, act: Act) {
+fn pill_chip(ui: &mut Ui, r: Rect, label: &str, active: bool, dot_col: Color, act: Act) {
     let q = r.h / 2.0;
     if active {
         ui.p.fill(r, q, ui.c.accent);
